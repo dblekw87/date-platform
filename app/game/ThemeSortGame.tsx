@@ -41,8 +41,9 @@ type Phase = "done" | "playing" | "ready";
 const laneCount = 4;
 const laneKeys = [["1", "d"], ["2", "f"], ["3", "j"], ["4", "k"]];
 const beatMs = 500;
-const travelMs = 3600;
-const leadInMs = 3000;
+const travelMs = 5000;
+// Longer than the fall, so the first note starts at the top of the track.
+const leadInMs = 6000;
 const perfectMs = 90;
 const goodMs = 200;
 const feverCombo = 10;
@@ -94,8 +95,8 @@ function pickLanes(themes: ThemeGameTheme[]) {
 }
 
 /*
- * Every note lands on the beat: two beats apart for the first twenty, while
- * the player learns the lanes, then a beat and a half. Reading a stock name
+ * Every note lands on the beat: three beats apart for the first twenty, while
+ * the player learns the lanes, then two. Reading a stock name
  * takes longer than reading an arrow, so the chart never goes faster than that.
  */
 function chart(lanes: ThemeGameTheme[]) {
@@ -105,7 +106,7 @@ function chart(lanes: ThemeGameTheme[]) {
   return stocks.map((stock, id) => {
     const note: Note = { ...stock, grade: null, hitAt, id, picked: null };
 
-    hitAt += id < 20 ? beatMs * 2 : beatMs * 1.5;
+    hitAt += id < 20 ? beatMs * 3 : beatMs * 2;
 
     return note;
   });

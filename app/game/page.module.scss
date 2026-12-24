@@ -163,14 +163,14 @@
 .track {
   position: relative;
   display: grid;
-  height: 440px;
+  height: clamp(440px, 66vh, 640px);
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border-radius: 12px;
   background: rgba(0, 0, 0, 0.28);
   overflow: hidden;
 
   @media (max-width: 640px) {
-    height: 380px;
+    height: clamp(380px, 60vh, 560px);
   }
 }
 

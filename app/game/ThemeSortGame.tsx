@@ -1,30 +1,61 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
 import type { ThemeGameData, ThemeGameStock, ThemeGameTheme } from "./theme-game";
 import styles from "./page.module.scss";
 
-type Card = ThemeGameStock & { lane: number };
+type Grade = "good" | "miss" | "perfect";
 
-type Miss = {
-  answer: string;
-  card: Card;
-  picked: string | null;
-};
-
-type Feedback = {
-  card: Card;
-  correct: boolean;
+type Note = ThemeGameStock & {
+  answer: number;
+  grade: Grade | null;
+  hitAt: number;
   id: number;
+  picked: number | null;
 };
+
+type Judge = {
+  grade: Grade;
+  id: number;
+  note: Note;
+};
+
+type Round = {
+  combo: number;
+  counts: Record<Grade, number>;
+  feverUntil: number;
+  hp: number;
+  judge: Judge | null;
+  maxCombo: number;
+  nextHalfBeat: number;
+  notes: Note[];
+  pressedAt: number[];
+  score: number;
+  startedAt: number;
+};
+
+type View = Omit<Round, "nextHalfBeat" | "startedAt"> & { elapsed: number };
 
 type Phase = "done" | "playing" | "ready";
 
 const laneCount = 4;
-const roundMs = 60_000;
-const missPenaltyMs = 3_000;
 const laneKeys = [["1", "d"], ["2", "f"], ["3", "j"], ["4", "k"]];
+const beatMs = 500;
+const travelMs = 2400;
+const leadInMs = 3000;
+const perfectMs = 90;
+const goodMs = 200;
+const feverCombo = 10;
+const feverMs = 8000;
+const maxHp = 100;
+// Where the judgment line sits, as a share of the track's height.
+const hitLine = 0.84;
+
+const gradeLabels: Record<Grade, string> = {
+  good: "GOOD",
+  miss: "MISS",
+  perfect: "PERFECT"
+};
 
 function shuffle<T>(items: T[]) {
   const copy = [...items];
@@ -62,6 +93,41 @@ function pickLanes(themes: ThemeGameTheme[]) {
   return shuffle(picked);
 }
 
+/*
+ * Every note lands on the beat: two beats apart while the player learns the
+ * lanes, then a beat and a half. Reading a stock name takes longer than
+ * reading an arrow, so the chart never goes faster than that.
+ */
+function chart(lanes: ThemeGameTheme[]) {
+  const stocks = shuffle(lanes.flatMap((theme, answer) => theme.stocks.map((stock) => ({ ...stock, answer }))));
+  let hitAt = leadInMs;
+
+  return stocks.map((stock, id) => {
+    const note: Note = { ...stock, grade: null, hitAt, id, picked: null };
+
+    hitAt += id < 12 ? beatMs * 2 : beatMs * 1.5;
+
+    return note;
+  });
+}
+
+// The round lives in a ref so the frame loop can mutate it; each frame hands
+// the render a copy, which is what React may read.
+function snapshot(state: Round, elapsed: number): View {
+  return {
+    combo: state.combo,
+    counts: { ...state.counts },
+    elapsed,
+    feverUntil: state.feverUntil,
+    hp: state.hp,
+    judge: state.judge,
+    maxCombo: state.maxCombo,
+    notes: state.notes.map((note) => ({ ...note })),
+    pressedAt: [...state.pressedAt],
+    score: state.score
+  };
+}
+
 function formatRate(value: number) {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
 }
@@ -81,153 +147,239 @@ function formatSession(date: string | null) {
   return `${Number(month)}월 ${Number(day)}일 장`;
 }
 
+function rank(accuracy: number, survived: boolean) {
+  if (!survived) return "F";
+  if (accuracy >= 95) return "S";
+  if (accuracy >= 85) return "A";
+  if (accuracy >= 70) return "B";
+
+  return "C";
+}
+
+function playKick(context: AudioContext, at: number, accent: boolean) {
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(accent ? 170 : 140, at);
+  oscillator.frequency.exponentialRampToValueAtTime(45, at + 0.14);
+  gain.gain.setValueAtTime(accent ? 0.5 : 0.35, at);
+  gain.gain.exponentialRampToValueAtTime(0.001, at + 0.2);
+  oscillator.connect(gain).connect(context.destination);
+  oscillator.start(at);
+  oscillator.stop(at + 0.22);
+}
+
+function playHat(context: AudioContext, at: number, loud: boolean) {
+  const length = Math.floor(context.sampleRate * 0.05);
+  const buffer = context.createBuffer(1, length, context.sampleRate);
+  const samples = buffer.getChannelData(0);
+
+  for (let index = 0; index < length; index += 1) samples[index] = Math.random() * 2 - 1;
+
+  const source = context.createBufferSource();
+  const filter = context.createBiquadFilter();
+  const gain = context.createGain();
+
+  source.buffer = buffer;
+  filter.type = "highpass";
+  filter.frequency.value = 7000;
+  gain.gain.setValueAtTime(loud ? 0.16 : 0.07, at);
+  gain.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
+  source.connect(filter).connect(gain).connect(context.destination);
+  source.start(at);
+}
+
+function playJudge(context: AudioContext, grade: Grade) {
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  const now = context.currentTime;
+  const pitch = grade === "perfect" ? 880 : grade === "good" ? 660 : 160;
+
+  oscillator.type = grade === "miss" ? "sawtooth" : "triangle";
+  oscillator.frequency.setValueAtTime(pitch, now);
+  oscillator.frequency.exponentialRampToValueAtTime(grade === "miss" ? 90 : pitch * 1.5, now + 0.1);
+  gain.gain.setValueAtTime(0.12, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+  oscillator.connect(gain).connect(context.destination);
+  oscillator.start(now);
+  oscillator.stop(now + 0.18);
+}
+
 export function ThemeSortGame({ data }: { data: ThemeGameData }) {
   const [phase, setPhase] = useState<Phase>("ready");
   const [lanes, setLanes] = useState<ThemeGameTheme[]>([]);
-  const [deck, setDeck] = useState<Card[]>([]);
-  const [position, setPosition] = useState(0);
-  const [score, setScore] = useState(0);
-  const [combo, setCombo] = useState(0);
-  const [maxCombo, setMaxCombo] = useState(0);
-  const [hits, setHits] = useState(0);
-  const [misses, setMisses] = useState<Miss[]>([]);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [remainingMs, setRemainingMs] = useState(roundMs);
-  const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
-  const endsAt = useRef(0);
-  const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const [view, setView] = useState<View | null>(null);
+  const round = useRef<Round | null>(null);
   const audio = useRef<AudioContext | null>(null);
+  const audioStart = useRef(0);
   const playable = data.themes.length >= laneCount;
-  const current = phase === "playing" ? deck[position] : undefined;
-  const answered = hits + misses.length;
-
-  const beep = useCallback((correct: boolean) => {
-    const context = audio.current;
-
-    if (!context) return;
-
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    const now = context.currentTime;
-
-    oscillator.type = correct ? "triangle" : "sawtooth";
-    oscillator.frequency.setValueAtTime(correct ? 660 : 180, now);
-    oscillator.frequency.exponentialRampToValueAtTime(correct ? 990 : 110, now + 0.12);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.start(now);
-    oscillator.stop(now + 0.2);
-  }, []);
 
   const start = () => {
     const picked = pickLanes(data.themes);
-    const cards = picked.flatMap((theme, lane) => theme.stocks.map((stock) => ({ ...stock, lane })));
 
     if (!audio.current && typeof window !== "undefined" && "AudioContext" in window) {
       audio.current = new AudioContext();
     }
 
-    endsAt.current = Date.now() + roundMs;
+    void audio.current?.resume();
+    // The audio clock and the frame clock start together, 50ms out, so the
+    // first kick and the first note frame line up.
+    audioStart.current = (audio.current?.currentTime ?? 0) + 0.05;
+    const next: Round = {
+      combo: 0,
+      counts: { good: 0, miss: 0, perfect: 0 },
+      feverUntil: 0,
+      hp: maxHp,
+      judge: null,
+      maxCombo: 0,
+      nextHalfBeat: 0,
+      notes: chart(picked),
+      pressedAt: Array.from({ length: laneCount }, () => -1000),
+      score: 0,
+      startedAt: performance.now() + 50
+    };
+
+    round.current = next;
     setLanes(picked);
-    setDeck(shuffle(cards));
-    setPosition(0);
-    setScore(0);
-    setCombo(0);
-    setMaxCombo(0);
-    setHits(0);
-    setMisses([]);
-    setFeedback(null);
-    setRemainingMs(roundMs);
+    setView(snapshot(next, 0));
     setPhase("playing");
   };
 
-  const answer = useCallback((lane: number) => {
-    if (phase !== "playing" || !current) return;
+  const settle = useCallback((note: Note, grade: Grade, picked: number | null, at: number) => {
+    const state = round.current;
 
-    const correct = current.lane === lane;
+    if (!state) return;
 
-    beep(correct);
-    setFeedback({ card: current, correct, id: position });
+    note.grade = grade;
+    note.picked = picked;
+    state.counts[grade] += 1;
+    state.judge = { grade, id: note.id, note };
 
-    if (correct) {
-      const nextCombo = combo + 1;
-
-      // Every five in a row adds half a step to what each card is worth.
-      setScore((value) => value + Math.round(100 * (1 + Math.floor(nextCombo / 5) * 0.5)));
-      setCombo(nextCombo);
-      setMaxCombo((value) => Math.max(value, nextCombo));
-      setHits((value) => value + 1);
+    if (grade === "miss") {
+      state.combo = 0;
+      state.hp = Math.max(0, state.hp - (picked === null ? 5 : 7));
     } else {
-      endsAt.current -= missPenaltyMs;
-      setCombo(0);
-      setMisses((list) => [...list, { answer: lanes[current.lane].name, card: current, picked: lanes[lane].name }]);
+      const fever = at < state.feverUntil;
+
+      state.combo += 1;
+      state.maxCombo = Math.max(state.maxCombo, state.combo);
+      state.hp = Math.min(maxHp, state.hp + (grade === "perfect" ? 3 : 1));
+      state.score += Math.round((grade === "perfect" ? 300 : 150) * (fever ? 2 : 1) * (1 + Math.min(state.combo, 50) / 100));
+
+      // Like a VI on a runaway stock: ten in a row trips it, and for a while
+      // every hit is worth double.
+      if (state.combo % feverCombo === 0) state.feverUntil = at + feverMs;
     }
 
-    setPosition(position + 1);
+    if (audio.current) playJudge(audio.current, grade);
+  }, []);
 
-    if (position + 1 >= deck.length) setPhase("done");
-  }, [beep, combo, current, deck.length, lanes, phase, position]);
+  const press = useCallback((lane: number) => {
+    const state = round.current;
+
+    if (phase !== "playing" || !state) return;
+
+    const at = performance.now() - state.startedAt;
+    let target: Note | null = null;
+
+    state.pressedAt[lane] = at;
+
+    for (const note of state.notes) {
+      if (note.grade !== null || Math.abs(at - note.hitAt) > goodMs) continue;
+      if (!target || Math.abs(at - note.hitAt) < Math.abs(at - target.hitAt)) target = note;
+    }
+
+    // A press with no note near the line is a free swing, not a miss.
+    if (!target) return;
+
+    if (target.answer !== lane) {
+      settle(target, "miss", lane, at);
+    } else {
+      settle(target, Math.abs(at - target.hitAt) <= perfectMs ? "perfect" : "good", lane, at);
+    }
+  }, [phase, settle]);
 
   useEffect(() => {
     if (phase !== "playing") return;
 
-    const timer = window.setInterval(() => {
-      const left = Math.max(0, endsAt.current - Date.now());
+    let frame = 0;
 
-      setRemainingMs(left);
+    const tick = () => {
+      const state = round.current;
+      const context = audio.current;
 
-      if (left === 0) setPhase("done");
-    }, 100);
+      if (!state) return;
 
-    return () => window.clearInterval(timer);
-  }, [phase]);
+      const at = performance.now() - state.startedAt;
+
+      for (const note of state.notes) {
+        if (note.grade === null && at - note.hitAt > goodMs) settle(note, "miss", null, at);
+      }
+
+      // Schedule the beat a little ahead on the audio clock so it never
+      // stutters behind a slow frame: kicks on the beat, hats between.
+      if (context) {
+        const lastMs = (state.notes[state.notes.length - 1]?.hitAt ?? 0) + beatMs * 2;
+
+        while (state.nextHalfBeat * (beatMs / 2) <= lastMs) {
+          const halfBeatMs = state.nextHalfBeat * (beatMs / 2);
+          const when = audioStart.current + halfBeatMs / 1000;
+
+          if (when > context.currentTime + 0.12) break;
+
+          const fever = halfBeatMs < state.feverUntil;
+
+          if (state.nextHalfBeat % 2 === 0) {
+            playKick(context, when, state.nextHalfBeat % 8 === 0);
+            if (fever) playHat(context, when, true);
+          } else {
+            playHat(context, when, fever);
+          }
+
+          state.nextHalfBeat += 1;
+        }
+      }
+
+      setView(snapshot(state, at));
+
+      if (state.hp === 0 || state.notes.every((note) => note.grade !== null)) {
+        setPhase("done");
+
+        return;
+      }
+
+      frame = window.requestAnimationFrame(tick);
+    };
+
+    frame = window.requestAnimationFrame(tick);
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [phase, settle]);
 
   useEffect(() => {
     if (phase !== "playing") return;
 
     const onKey = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+
       const lane = laneKeys.findIndex((keys) => keys.includes(event.key.toLowerCase()));
 
-      if (lane >= 0) answer(lane);
+      if (lane >= 0) {
+        event.preventDefault();
+        press(lane);
+      }
     };
 
     window.addEventListener("keydown", onKey);
 
     return () => window.removeEventListener("keydown", onKey);
-  }, [answer, phase]);
-
-  // Cards still in the deck when time runs out go to the review too: a name
-  // the player never reached is still one they have not learned.
-  const unseen = phase === "done" ? deck.slice(position) : [];
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragStart.current = { x: event.clientX, y: event.clientY };
-    setDrag({ x: 0, y: 0 });
-  };
-
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragStart.current) return;
-
-    setDrag({ x: event.clientX - dragStart.current.x, y: event.clientY - dragStart.current.y });
-  };
-
-  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    dragStart.current = null;
-    setDrag(null);
-
-    const target = document
-      .elementsFromPoint(event.clientX, event.clientY)
-      .find((element) => element instanceof HTMLElement && element.dataset.lane !== undefined);
-
-    if (target instanceof HTMLElement) answer(Number(target.dataset.lane));
-  };
+  }, [phase, press]);
 
   if (!playable) {
     return (
       <section className={styles.empty}>
-        <h1>테마 맞추기</h1>
+        <h1>테마 리듬</h1>
         <p>오늘 게임판이 아직 없습니다. 게임판은 매일 저녁 8시, NXT 마감 뒤 그날 장에서 같이 움직인 테마로 만들어집니다.</p>
       </section>
     );
@@ -237,14 +389,15 @@ export function ThemeSortGame({ data }: { data: ThemeGameData }) {
     return (
       <section className={styles.intro}>
         <span className={styles.kicker}>{formatSession(data.sessionDate)} · 저녁 8시 확정</span>
-        <h1>종목 카드를 오늘의 테마 칸에 넣으세요</h1>
+        <h1>떨어지는 종목을 박자에 맞춰 오늘의 테마로</h1>
         <p>
           정답은 사전이 아니라 <strong>그날 같이 움직인 테마</strong>입니다. 반도체 회사도 로봇과 같이 오른 날이면 로봇 칸이 정답입니다.
         </p>
         <ul className={styles.rules}>
-          <li>카드를 칸으로 끌거나, 칸을 누르거나, 키보드 1·2·3·4 (D·F·J·K)</li>
-          <li>60초. 틀리면 3초 깎이고 콤보가 끊깁니다</li>
-          <li>5콤보마다 카드 점수가 올라갑니다</li>
+          <li>종목 노트가 판정선에 닿는 순간 그 종목의 테마 키 — D·F·J·K (1·2·3·4), 모바일은 칸을 탭</li>
+          <li>PERFECT ±0.09초 · GOOD ±0.2초 · 다른 테마를 누르거나 놓치면 MISS</li>
+          <li>10콤보마다 <strong>VI 발동</strong> — 8초 동안 점수 2배</li>
+          <li>MISS가 쌓여 체력이 0이 되면 장 마감</li>
         </ul>
         <div className={styles.todayThemes}>
           {data.themes.slice(0, 8).map((theme) => (
@@ -258,29 +411,41 @@ export function ThemeSortGame({ data }: { data: ThemeGameData }) {
     );
   }
 
+  const state = view;
+
+  if (!state) return null;
+
   if (phase === "done") {
-    const reviewed = [...misses, ...unseen.map((card) => ({ answer: lanes[card.lane].name, card, picked: null }))];
-    const accuracy = answered ? Math.round((hits / answered) * 100) : 0;
+    const total = state.notes.length;
+    const judged = state.counts.perfect + state.counts.good + state.counts.miss;
+    const accuracy = judged ? Math.round(((state.counts.perfect + state.counts.good * 0.7) / judged) * 100) : 0;
+    const survived = state.hp > 0;
+    const reviewed = state.notes.filter((note) => note.grade === "miss" || note.grade === null);
 
     return (
       <section className={styles.result}>
-        <span className={styles.kicker}>{formatSession(data.sessionDate)}</span>
-        <h1>{score.toLocaleString()}점</h1>
+        <span className={styles.kicker}>{formatSession(data.sessionDate)} · {survived ? "완주" : `체력 소진 (${judged}/${total})`}</span>
+        <div className={styles.resultHead}>
+          <span className={styles.rank}>{rank(accuracy, survived)}</span>
+          <h1>{state.score.toLocaleString()}점</h1>
+        </div>
         <div className={styles.stats}>
-          <div><span>맞춘 카드</span><strong>{hits}</strong></div>
-          <div><span>최대 콤보</span><strong>{maxCombo}</strong></div>
+          <div><span>PERFECT</span><strong>{state.counts.perfect}</strong></div>
+          <div><span>GOOD</span><strong>{state.counts.good}</strong></div>
+          <div><span>MISS</span><strong>{state.counts.miss}</strong></div>
+          <div><span>최대 콤보</span><strong>{state.maxCombo}</strong></div>
           <div><span>정확도</span><strong>{accuracy}%</strong></div>
         </div>
 
         <h2>오답 노트</h2>
         {reviewed.length ? (
           <ul className={styles.review}>
-            {reviewed.map((miss) => (
-              <li key={`${miss.card.symbol}-${miss.picked ?? "unseen"}`}>
-                <strong>{miss.card.name}</strong>
-                <em className={rateClass(miss.card.changeRate)}>{formatRate(miss.card.changeRate)}</em>
-                <span>→ {miss.answer}</span>
-                <small>{miss.picked ? `고른 칸: ${miss.picked}` : "못 본 카드"}</small>
+            {reviewed.map((note) => (
+              <li key={note.id}>
+                <strong>{note.name}</strong>
+                <em className={rateClass(note.changeRate)}>{formatRate(note.changeRate)}</em>
+                <span>→ {lanes[note.answer].name}</span>
+                <small>{note.grade === null ? "못 본 노트" : note.picked === null ? "놓침" : `누른 칸: ${lanes[note.picked].name}`}</small>
               </li>
             ))}
           </ul>
@@ -301,46 +466,66 @@ export function ThemeSortGame({ data }: { data: ThemeGameData }) {
     );
   }
 
+  const elapsed = state.elapsed;
+  const fever = elapsed < state.feverUntil;
+  const judge = state.judge;
+  const visible = state.notes.filter((note) => note.grade === null && elapsed >= note.hitAt - travelMs);
+  const lit = (lane: number) => elapsed - state.pressedAt[lane] < 120;
+
   return (
-    <section className={styles.board}>
+    <section className={fever ? `${styles.board} ${styles.fever}` : styles.board}>
       <div className={styles.hud}>
         <span>{formatSession(data.sessionDate)}</span>
-        <strong>{score.toLocaleString()}점</strong>
-        <span className={combo >= 5 ? styles.hotCombo : undefined}>{combo}콤보</span>
-        <span>{position + 1} / {deck.length}</span>
+        <strong>{state.score.toLocaleString()}점</strong>
+        <span className={state.combo >= 5 ? styles.hotCombo : undefined}>{state.combo}콤보</span>
+        <span>{state.counts.perfect + state.counts.good + state.counts.miss} / {state.notes.length}</span>
       </div>
       <div className={styles.timer}>
-        <span style={{ width: `${(remainingMs / roundMs) * 100}%` }} />
+        <span style={{ width: `${state.hp}%` }} />
       </div>
 
-      <div className={styles.stage}>
-        {feedback ? (
-          <p className={feedback.correct ? styles.hit : styles.miss} key={feedback.id}>
-            {feedback.correct ? "정답" : "오답"} · {feedback.card.name}{" "}
-            <em className={rateClass(feedback.card.changeRate)}>{formatRate(feedback.card.changeRate)}</em>
-            {" → "}{lanes[feedback.card.lane].name}
-          </p>
-        ) : <p className={styles.hint}>카드를 알맞은 테마 칸으로</p>}
-
-        {current ? (
+      <div className={styles.track}>
+        {lanes.map((theme, lane) => (
           <div
-            className={styles.card}
-            key={current.symbol}
-            onPointerCancel={() => { dragStart.current = null; setDrag(null); }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            style={drag ? { transform: `translate(${drag.x}px, ${drag.y}px) rotate(${drag.x / 30}deg)` } : undefined}
+            className={lit(lane) ? `${styles.column} ${styles.columnLit}` : styles.column}
+            key={theme.name}
+            onPointerDown={(event) => { event.preventDefault(); press(lane); }}
+          />
+        ))}
+
+        <div className={styles.hitLine} style={{ top: `${hitLine * 100}%` }} />
+
+        {visible.map((note) => (
+          <div
+            className={styles.note}
+            key={note.id}
+            style={{ top: `${((elapsed - (note.hitAt - travelMs)) / travelMs) * hitLine * 100}%` }}
           >
-            {current.name}
+            {note.name}
+          </div>
+        ))}
+
+        {fever ? <div className={styles.feverBanner}>VI 발동 · 점수 2배</div> : null}
+
+        {judge && elapsed - judge.note.hitAt < 900 ? (
+          <div className={`${styles.judge} ${styles[judge.grade]}`} key={judge.id}>
+            <strong>{gradeLabels[judge.grade]}</strong>
+            <span>
+              {judge.note.name} <em className={rateClass(judge.note.changeRate)}>{formatRate(judge.note.changeRate)}</em> → {lanes[judge.note.answer].name}
+            </span>
           </div>
         ) : null}
       </div>
 
       <div className={styles.lanes}>
         {lanes.map((theme, lane) => (
-          <button className={styles.lane} data-lane={lane} key={theme.name} onClick={() => answer(lane)} type="button">
-            <kbd>{lane + 1}</kbd>
+          <button
+            className={lit(lane) ? `${styles.lane} ${styles.laneLit}` : styles.lane}
+            key={theme.name}
+            onPointerDown={(event) => { event.preventDefault(); press(lane); }}
+            type="button"
+          >
+            <kbd>{laneKeys[lane][1].toUpperCase()}</kbd>
             <span>{theme.name}</span>
           </button>
         ))}

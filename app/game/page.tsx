@@ -8,7 +8,7 @@ import styles from "./page.module.scss";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "테마 맞추기"
+  title: "테마 리듬"
 };
 
 export default async function ThemeGamePage() {

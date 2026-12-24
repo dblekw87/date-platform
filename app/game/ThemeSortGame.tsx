@@ -133,6 +133,13 @@ function formatRate(value: number) {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
 }
 
+function noteClass(value: number) {
+  if (value > 0) return styles.noteUp;
+  if (value < 0) return styles.noteDown;
+
+  return styles.noteFlat;
+}
+
 function rateClass(value: number) {
   if (value > 0) return styles.up;
   if (value < 0) return styles.down;
@@ -397,6 +404,7 @@ export function ThemeSortGame({ data }: { data: ThemeGameData }) {
         <ul className={styles.rules}>
           <li>종목 노트가 판정선에 닿는 순간 그 종목의 테마 키 — D·F·J·K (1·2·3·4), 모바일은 칸을 탭</li>
           <li>PERFECT ±0.09초 · GOOD ±0.2초 · 다른 테마를 누르거나 놓치면 MISS</li>
+          <li>노트 색은 그날 등락 — 빨강은 오른 종목, 파랑은 내린 종목. 내린 종목도 그 테마로 같이 움직였으니 같은 키</li>
           <li>10콤보마다 <strong>VI 발동</strong> — 8초 동안 점수 2배</li>
           <li>MISS가 쌓여 체력이 0이 되면 장 마감</li>
         </ul>
@@ -498,11 +506,12 @@ export function ThemeSortGame({ data }: { data: ThemeGameData }) {
 
         {visible.map((note) => (
           <div
-            className={styles.note}
+            className={`${styles.note} ${noteClass(note.changeRate)}`}
             key={note.id}
             style={{ top: `${((elapsed - (note.hitAt - travelMs)) / travelMs) * hitLine * 100}%` }}
           >
-            {note.name}
+            <span>{note.name}</span>
+            <em>{formatRate(note.changeRate)}</em>
           </div>
         ))}
 

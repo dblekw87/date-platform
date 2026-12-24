@@ -219,6 +219,45 @@
   white-space: nowrap;
 }
 
+.note {
+  grid-auto-flow: column;
+  gap: 10px;
+
+  em {
+    font-size: 0.62em;
+    font-style: normal;
+    font-weight: 700;
+  }
+}
+
+// Border and rate follow the day's move: red up, blue down, gray flat
+.noteUp {
+  border-color: rgba(255, 90, 82, 0.85);
+  box-shadow: 0 0 18px rgba(229, 50, 45, 0.35);
+
+  em {
+    color: #ff6b63;
+  }
+}
+
+.noteDown {
+  border-color: rgba(91, 143, 249, 0.9);
+  box-shadow: 0 0 18px rgba(47, 111, 228, 0.4);
+
+  em {
+    color: #7aa5ff;
+  }
+}
+
+.noteFlat {
+  border-color: rgba(160, 166, 176, 0.8);
+  box-shadow: none;
+
+  em {
+    color: #b4b9c2;
+  }
+}
+
 .feverBanner {
   position: absolute;
   top: 12px;

@@ -508,7 +508,10 @@ export function ThemeSortGame({ data }: { data: ThemeGameData }) {
           <div
             className={`${styles.note} ${noteClass(note.changeRate)}`}
             key={note.id}
-            style={{ top: `${((elapsed - (note.hitAt - travelMs)) / travelMs) * hitLine * 100}%` }}
+            style={{
+              left: `${note.answer * 25 + 1.5}%`,
+              top: `${((elapsed - (note.hitAt - travelMs)) / travelMs) * hitLine * 100}%`,
+            }}
           >
             <span>{note.name}</span>
             <em>{formatRate(note.changeRate)}</em>

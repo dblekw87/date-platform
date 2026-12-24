@@ -8,7 +8,7 @@ import { DateLogo } from "./DateLogo";
 import styles from "./SiteHeader.module.scss";
 
 type SiteHeaderProps = {
-  active?: "market" | "community" | "trades" | "login";
+  active?: "community" | "game" | "login" | "market" | "trades";
   hideAuthNav?: boolean;
   statusLabel?: string;
   userLabel?: string;
@@ -18,6 +18,7 @@ const navItems = [
   { id: "market", label: "시장 보드", href: "/" },
   { id: "community", label: "커뮤니티", href: "/community" },
   { id: "trades", label: "매매 복기", href: "/journal/trades" },
+  { id: "game", label: "테마 게임", href: "/game" },
   { id: "login", label: "로그인", href: "/auth/login" }
 ] as const;
 

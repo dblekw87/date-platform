@@ -133,7 +133,7 @@ provider별 API 키는 전부 백엔드 `.env`에 둡니다.
 | `/` | 시장 보드. 구현은 `app/kr/market-board/`에 있습니다 |
 | `/community`, `/community/new`, `/community/posts/[id]`, `.../edit` | 커뮤니티 |
 | `/journal/trades`, `/new`, `/[id]`, `/[id]/edit` | 매매 복기 |
-| `/game` | 테마 리듬 게임(떨어지는 종목을 박자에 맞춰 그날 테마 키로). 백엔드 `/api/theme-game`(매일 20:00 확정)만 읽습니다 |
+| `/game` | 테마 리듬 게임(떨어지는 종목을 박자에 맞춰 그날 테마 키로). 백엔드 `/api/theme-game`(매일 20:00 확정)을 읽고, 배포에서는 수집기가 올린 스냅샷 `game.json`을 읽습니다 |
 | `/profile`, `/profile/posts` | 프로필 |
 | `/auth/login`, `/auth/[provider]`, `/callback`, `/logout`, `/mock` | 인증 |
 | `/terms`, `/privacy` | 약관 |

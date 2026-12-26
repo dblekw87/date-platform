@@ -203,7 +203,7 @@
 
 .note {
   position: absolute;
-  // Each note falls in its own theme's column, one column wide.
+  // One column wide: it falls down the middle, then splits to its theme's column.
   width: 22%;
   display: grid;
   min-height: 56px;
@@ -268,8 +268,9 @@
 
 .feverBanner {
   position: absolute;
+  // Out of the middle, where the notes come down.
   top: 12px;
-  left: 50%;
+  left: 12px;
   border-radius: 999px;
   background: #e5322d;
   color: #ffffff;
@@ -277,7 +278,6 @@
   font-weight: 800;
   padding: 6px 14px;
   pointer-events: none;
-  transform: translateX(-50%);
 }
 
 .judge {

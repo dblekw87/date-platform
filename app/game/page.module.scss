@@ -203,7 +203,7 @@
 
 .note {
   position: absolute;
-  // One column wide: it falls down the middle, then splits to its theme's column.
+  // Just under one column wide: it falls straight down its theme's column.
   width: 22%;
   display: grid;
   min-height: 56px;
@@ -268,7 +268,7 @@
 
 .feverBanner {
   position: absolute;
-  // Out of the middle, where the notes come down.
+  // In the corner, so it covers as few falling notes as it can.
   top: 12px;
   left: 12px;
   border-radius: 999px;

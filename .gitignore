@@ -19,3 +19,6 @@ data/runtime/
 
 # 개인 Claude Code 설정(권한 허용 등). 기계마다 다릅니다.
 .claude/settings.local.json
+
+# local tokens and caches
+/data/

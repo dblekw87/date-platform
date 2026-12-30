@@ -132,6 +132,15 @@
     color: #ffffff;
     font-size: 24px;
   }
+
+  // Brighter than on white, to read on the dark board.
+  .up {
+    color: #ff6b63;
+  }
+
+  .down {
+    color: #7aa5ff;
+  }
 }
 
 .hotCombo {
@@ -164,14 +173,14 @@
   position: relative;
   display: grid;
   // Fill the screen down to the lane buttons, so the whole board fits.
-  height: clamp(480px, calc(100vh - 330px), 900px);
+  height: clamp(420px, calc(100vh - 390px), 900px);
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border-radius: 12px;
   background: rgba(0, 0, 0, 0.28);
   overflow: hidden;
 
   @media (max-width: 640px) {
-    height: clamp(420px, calc(100vh - 290px), 760px);
+    height: clamp(380px, calc(100vh - 350px), 760px);
   }
 }
 
@@ -203,7 +212,7 @@
 
 .note {
   position: absolute;
-  // One column wide: it falls down the middle, then splits to its theme's column.
+  // Just under one column wide: it falls straight down its theme's column.
   width: 22%;
   display: grid;
   min-height: 56px;
@@ -268,7 +277,7 @@
 
 .feverBanner {
   position: absolute;
-  // Out of the middle, where the notes come down.
+  // In the corner, so it covers as few falling notes as it can.
   top: 12px;
   left: 12px;
   border-radius: 999px;
@@ -477,6 +486,95 @@
 
   @media (max-width: 640px) {
     grid-template-columns: 1fr;
+  }
+}
+
+.modes {
+  display: flex;
+  gap: 8px;
+  margin-top: 24px;
+
+  a {
+    border: 1px solid #111111;
+    color: #111111;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 8px 14px;
+    text-decoration: none;
+
+    &[aria-current="page"] {
+      background: #111111;
+      color: #ffffff;
+    }
+  }
+}
+
+.runnerTrack {
+  position: relative;
+  // Room for the game tabs above and the lane buttons below.
+  height: clamp(380px, calc(100vh - 390px), 860px);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #140d2b 0%, #05070f 40%);
+  cursor: grab;
+  overflow: hidden;
+  touch-action: none;
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  @media (max-width: 640px) {
+    height: clamp(340px, calc(100vh - 360px), 720px);
+  }
+}
+
+.countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  color: #ffd84d;
+  font-size: 96px;
+  font-weight: 900;
+  place-items: center;
+  pointer-events: none;
+}
+
+.road {
+  display: grid;
+  width: 100%;
+  gap: 8px;
+
+  em {
+    font-style: normal;
+  }
+}
+
+.roadRuns {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    align-items: baseline;
+    border-bottom: 1px solid #f0f1f3;
+    font-variant-numeric: tabular-nums;
+    gap: 12px;
+    grid-template-columns: 110px minmax(0, 1fr) auto;
+    padding: 8px 0;
+  }
+
+  span {
+    color: #6b7280;
+    font-size: 14px;
+  }
+
+  em {
+    font-weight: 700;
   }
 }
 

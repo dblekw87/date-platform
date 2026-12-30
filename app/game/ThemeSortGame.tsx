@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatRate, formatSession, laneCount, laneKeys, sharesFamily } from "./lanes";
 import type { ThemeGameData, ThemeGameStock, ThemeGameTheme } from "./theme-game";
 import styles from "./page.module.scss";
 
@@ -38,8 +39,6 @@ type View = Omit<Round, "nextHalfBeat" | "startedAt"> & { elapsed: number };
 
 type Phase = "done" | "playing" | "ready";
 
-const laneCount = 4;
-const laneKeys = [["1", "d"], ["2", "f"], ["3", "j"], ["4", "k"]];
 const beatMs = 500;
 const travelMs = 5000;
 // Longer than the fall, so the first note starts at the top of the track.
@@ -51,12 +50,6 @@ const feverMs = 8000;
 const maxHp = 100;
 // Where the judgment line sits, as a share of the track's height.
 const hitLine = 0.84;
-// Notes fall down the middle, then split off to their theme's column. Until
-// the split only the name says where a note belongs; by the end of it the
-// player still has over a second to reach the key.
-const splitStart = 0.5;
-const splitEnd = 0.75;
-const centerLeft = 39;
 
 const gradeLabels: Record<Grade, string> = {
   good: "GOOD",
@@ -74,10 +67,6 @@ function shuffle<T>(items: T[]) {
   }
 
   return copy;
-}
-
-function sharesFamily(left: ThemeGameTheme, right: ThemeGameTheme) {
-  return left.family.some((word) => right.family.includes(word));
 }
 
 /*
@@ -135,15 +124,9 @@ function snapshot(state: Round, elapsed: number): View {
   };
 }
 
-function noteLeft(answer: number, progress: number) {
-  const share = Math.min(1, Math.max(0, (progress - splitStart) / (splitEnd - splitStart)));
-  const eased = share * share * (3 - 2 * share);
-
-  return centerLeft + (answer * 25 + 1.5 - centerLeft) * eased;
-}
-
-function formatRate(value: number) {
-  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+// A note falls straight down its theme's column: 25% wide, note 22%.
+function noteLeft(answer: number) {
+  return answer * 25 + 1.5;
 }
 
 function noteClass(value: number) {
@@ -158,14 +141,6 @@ function rateClass(value: number) {
   if (value < 0) return styles.down;
 
   return styles.flat;
-}
-
-function formatSession(date: string | null) {
-  if (!date) return "";
-
-  const [, month, day] = date.split("-");
-
-  return `${Number(month)}월 ${Number(day)}일 장`;
 }
 
 function rank(accuracy: number, survived: boolean) {
@@ -416,7 +391,7 @@ export function ThemeSortGame({ data }: { data: ThemeGameData }) {
         </p>
         <ul className={styles.rules}>
           <li>종목 노트가 판정선에 닿는 순간 그 종목의 테마 키 — D·F·J·K (1·2·3·4), 모바일은 칸을 탭</li>
-          <li>종목은 가운데로 떨어지다가 중간부터 자기 테마 칸으로 갈라집니다 — 갈라지기 전에 먼저 떠올려 보세요</li>
+          <li>종목은 처음부터 자기 테마 칸으로 곧게 떨어집니다</li>
           <li>PERFECT ±0.09초 · GOOD ±0.2초 · 다른 테마를 누르거나 놓치면 MISS</li>
           <li>노트 색은 그날 등락 — 빨강은 오른 종목, 파랑은 내린 종목. 내린 종목도 그 테마로 같이 움직였으니 같은 키</li>
           <li>10콤보마다 <strong>VI 발동</strong> — 8초 동안 점수 2배</li>
@@ -526,7 +501,7 @@ export function ThemeSortGame({ data }: { data: ThemeGameData }) {
               className={`${styles.note} ${noteClass(note.changeRate)}`}
               key={note.id}
               style={{
-                left: `${noteLeft(note.answer, progress)}%`,
+                left: `${noteLeft(note.answer)}%`,
                 top: `${progress * hitLine * 100}%`
               }}
             >

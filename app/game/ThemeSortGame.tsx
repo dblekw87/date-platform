@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatRate, formatSession, laneCount, laneKeys, sharesFamily } from "./lanes";
 import type { ThemeGameData, ThemeGameStock, ThemeGameTheme } from "./theme-game";
 import styles from "./page.module.scss";
 
@@ -38,8 +39,6 @@ type View = Omit<Round, "nextHalfBeat" | "startedAt"> & { elapsed: number };
 
 type Phase = "done" | "playing" | "ready";
 
-const laneCount = 4;
-const laneKeys = [["1", "d"], ["2", "f"], ["3", "j"], ["4", "k"]];
 const beatMs = 500;
 const travelMs = 5000;
 // Longer than the fall, so the first note starts at the top of the track.
@@ -68,10 +67,6 @@ function shuffle<T>(items: T[]) {
   }
 
   return copy;
-}
-
-function sharesFamily(left: ThemeGameTheme, right: ThemeGameTheme) {
-  return left.family.some((word) => right.family.includes(word));
 }
 
 /*
@@ -134,10 +129,6 @@ function noteLeft(answer: number) {
   return answer * 25 + 1.5;
 }
 
-function formatRate(value: number) {
-  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
-}
-
 function noteClass(value: number) {
   if (value > 0) return styles.noteUp;
   if (value < 0) return styles.noteDown;
@@ -150,14 +141,6 @@ function rateClass(value: number) {
   if (value < 0) return styles.down;
 
   return styles.flat;
-}
-
-function formatSession(date: string | null) {
-  if (!date) return "";
-
-  const [, month, day] = date.split("-");
-
-  return `${Number(month)}월 ${Number(day)}일 장`;
 }
 
 function rank(accuracy: number, survived: boolean) {

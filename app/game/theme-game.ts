@@ -6,6 +6,10 @@ export type ThemeGameStock = {
 
 export type ThemeGameTheme = {
   averageChange: number;
+  // The theme's average change at each step of the day; null when too few of
+  // its stocks were sampled from the open. Boards published before the runner
+  // have no field at all.
+  course?: number[] | null;
   family: string[];
   leading: boolean;
   name: string;
@@ -15,6 +19,7 @@ export type ThemeGameTheme = {
 };
 
 export type ThemeGameData = {
+  course: { openMinute: number; stepMinutes: number } | null;
   sessionDate: string | null;
   themes: ThemeGameTheme[];
 };
@@ -24,7 +29,7 @@ const backendUrl = process.env.DATE_BACKEND_URL ?? "http://localhost:4010";
 // collector publishes beside board.json (see kr/market-board/providers.ts).
 const snapshotUrl = process.env.DATE_GAME_SNAPSHOT_URL
   ?? "https://cdn.jsdelivr.net/gh/dblekw87/date-board-snapshot@main/game.json";
-const emptyGame: ThemeGameData = { sessionDate: null, themes: [] };
+const emptyGame: ThemeGameData = { course: null, sessionDate: null, themes: [] };
 
 /*
  * The backend settles each day's board at 20:00, after NXT closes, from the
@@ -51,6 +56,7 @@ async function readGame(url: URL): Promise<ThemeGameData | null> {
     const data = await response.json() as ThemeGameData;
 
     return {
+      course: data.course ?? null,
       sessionDate: data.sessionDate ?? null,
       themes: Array.isArray(data.themes) ? data.themes : []
     };
